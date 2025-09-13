@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Chúc Mừng Sinh Nhật chị sớm nhá ✨</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        :root {
+            --primary-color: #ff69b4; --heart-color: #ff0000; --text-color: #ffffff; --bg-color: #000000; --loading-bar-color: #00ff00;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        html, body { width: 100%; height: 100%; overflow: hidden; background-color: var(--bg-color); font-family: 'Segoe UI', 'Roboto', sans-serif; color: var(--text-color); }
+        #bg { position: fixed; top: 0; left: 0; outline: none; z-index: 1; }
+        #loading-screen { position: fixed; width: 100%; height: 100%; background: var(--bg-color); display: flex; flex-direction: column; justify-content: center; align-items: center; z-index: 100; transition: opacity 1.5s ease; text-align: center; padding: 20px; }
+        #loading-screen.fade-out { opacity: 0; pointer-events: none; }
+        #loading-screen h1 { font-size: clamp(1.5em, 5vw, 3em); color: var(--primary-color); text-shadow: 0 0 15px var(--primary-color); margin-bottom: 20px; }
+        #loading-progress-container { width: 80%; max-width: 400px; background-color: rgba(255, 255, 255, 0.1); border-radius: 5px; height: 8px; overflow: hidden; }
+        #loading-progress { height: 100%; width: 0%; background-color: var(--loading-bar-color); border-radius: 5px; transition: width 0.1s linear; }
+        .icon-button { position: fixed; z-index: 50; cursor: pointer; background: rgba(30, 30, 30, 0.6); backdrop-filter: blur(5px); border-radius: 50%; width: 50px; height: 50px; display: flex; justify-content: center; align-items: center; transition: transform 0.3s ease, box-shadow 0.3s ease, background 0.3s ease; border: 1px solid rgba(255, 255, 255, 0.2); color: var(--primary-color); box-shadow: 0 0 10px rgba(0, 0, 0, 0.5); }
+        .icon-button:hover { transform: scale(1.15); box-shadow: 0 0 15px var(--primary-color); background: rgba(50, 50, 50, 0.8); }
+        #settings-icon { top: 20px; right: 20px; font-size: 22px; }
+        #interaction-hint { position: fixed; bottom: 30px; left: 50%; transform: translateX(-50%); background: rgba(0, 0, 0, 0.7); padding: 10px 20px; border-radius: 10px; color: var(--text-color); font-size: clamp(0.9em, 2.5vw, 1.2em); z-index: 90; opacity: 0; pointer-events: none; transition: opacity 0.5s ease; display: none; text-align: center; }
+        #interaction-hint.visible { opacity: 1; pointer-events: auto; }
+        #interaction-hint p { margin-bottom: 5px; }
+        .lil-gui { --background-color: rgba(10, 10, 10, 0.7); --widget-color: var(--primary-color); --text-color: #fff; --font-size: 14px; backdrop-filter: blur(5px); z-index: 51 !important; }
+    </style>
+</head>
+<body>
+    <div id="loading-screen">
+        <h1>Đang tải vũ trụ yêu thương...</h1>
+        <div id="loading-progress-container"><div id="loading-progress"></div></div>
+    </div>
+    <canvas id="bg"></canvas>
+    <div id="settings-icon" class="icon-button"><i class="fas fa-cog fa-spin"></i></div>
+    <div id="interaction-hint">
+        <p>Nhấn đúp chuột hoặc chạm hai lần để khám phá!</p>
+    </div>
+    <audio id="birthday-music" loop src="assets/audio/Hukhong.mp3"></audio>
+
+    <script type="importmap">
+        { "imports": { "three": "https://unpkg.com/three@0.158.0/build/three.module.js", "three/addons/": "https://unpkg.com/three@0.158.0/examples/jsm/" } }
+    </script>
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+        import { GUI } from 'three/addons/libs/lil-gui.module.min.js';
+        import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+        import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+        import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+        import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+        import { FontLoader } from 'three/addons/loaders/FontLoader.js';
+        import { TextGeometry } from 'three/addons/geometries/TextGeometry.js';
+
+        const BLOOM_LAYER = 1;
+        const bloomLayer = new THREE.Layers();
+        bloomLayer.set(BLOOM_LAYER);
+
+        const SETTINGS = {
+            imageCount: 20,
+            particleColor: '#ff89b4',
+            heartColor: '#ff0000',
+            rotationSpeed: 0.2,
+            particleFlowSpeed: 0.15,
+            autoColorChange: false,
+            bloomStrength: 1.5,
+            bloomRadius: 0.8,
+            bloomThreshold: 0.1,
+            heartPulseSpeed: 3,
+            heartBaseScale: 0.7, // Tăng kích thước cơ bản một chút
+            imageCloudRadius: 25,
+            imageCloudPlaneWidth: 4,
+            imageCloudPlaneHeight: 5,
+            imageRepulsionMaxDistance: 6,
+            fireworkParticleCount: 150,
+            fireworkParticleSize: 0.4,
+            fireworkParticleLife: 2.0,
+            fireworkGravityScale: 0.8,
+            textScale: 4,
+            nameScale: 2.5
+        };
+
+        const GRAVITY_VECTOR = new THREE.Vector3(0, -9.8, 0);
+
+        let scene, camera, renderer, controls, clock, bloomComposer, finalComposer;
+        let centralObject, particleSystem, imageCloud, titleMesh, nameMesh;
+        let isMusicPlaying = false, isExperienceStarted = false;
+
+        const materials = {};
+        const darkMaterial = new THREE.MeshBasicMaterial({ color: 'black' });
+        const raycaster = new THREE.Raycaster();
+        const mouse = new THREE.Vector2();
+        const tempVector3_1 = new THREE.Vector3();
+        const tempVector3_2 = new THREE.Vector3();
+
+        const music = document.getElementById('birthday-music');
+        const loadingScreen = document.getElementById('loading-screen');
+        const loadingProgress = document.getElementById('loading-progress');
+        const settingsIcon = document.getElementById('settings-icon');
+        const interactionHint = document.getElementById('interaction-hint');
+
+        init();
+
+        function init() {
+            scene = new THREE.Scene();
+            scene.fog = new THREE.FogExp2(0x000000, 0.01);
+            clock = new THREE.Clock();
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.z = 40;
+            renderer = new THREE.WebGLRenderer({ canvas: document.querySelector('#bg'), antialias: true, alpha: true }); // Thêm alpha: true
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.toneMapping = THREE.ReinhardToneMapping;
+            setupControls();
+            setupLights();
+            setupPostProcessing();
+            const manager = new THREE.LoadingManager();
+            manager.onProgress = (url, itemsLoaded, itemsTotal) => {
+                const progress = Math.round((itemsLoaded / itemsTotal) * 100);
+                loadingScreen.querySelector('h1').textContent = `Đang tải vũ trụ yêu thương... ${progress}%`;
+                if (loadingProgress) loadingProgress.style.width = `${progress}%`;
+            };
+            manager.onLoad = () => {
+                loadingScreen.classList.add('fade-out');
+                if (interactionHint) {
+                    interactionHint.style.display = 'block';
+                    setTimeout(() => interactionHint.classList.add('visible'), 100);
+                }
+            };
+            manager.onError = (url) => { console.error('Failed to load ' + url); };
+            createCentralObject(); // Hàm này đã được thay đổi
+            createParticles();
+            createImageCloud(manager);
+            createText(manager);
+            setupGUI();
+            setupEventListeners();
+            music.load();
+            animate();
+        }
+
+        function createText(manager) {
+            const fontLoader = new FontLoader(manager);
+            fontLoader.load('https://unpkg.com/three@0.158.0/examples/fonts/gentilis_bold.typeface.json', (font) => {
+                const textSettings = { font, size: SETTINGS.textScale, height: 0.5, curveSegments: 12, bevelEnabled: true, bevelThickness: 0.1, bevelSize: 0.1, bevelOffset: 0, bevelSegments: 5 };
+                const titleMaterial = new THREE.MeshStandardMaterial({ color: new THREE.Color(SETTINGS.particleColor), emissive: new THREE.Color(SETTINGS.particleColor), emissiveIntensity: 0.4 });
+                const titleGeometry = new TextGeometry('Chúc mừng sinh nhật sớm chị Thư nha', textSettings);
+                titleGeometry.center();
+                titleMesh = new THREE.Mesh(titleGeometry, titleMaterial);
+                titleMesh.position.y = 12;
+                titleMesh.name = 'explodeableText';
+                titleMesh.layers.enable(BLOOM_LAYER);
+                scene.add(titleMesh);
+                const nameGeometry = new TextGeometry(' Hi Anh Thư  ', { ...textSettings, size: SETTINGS.nameScale });
+                nameGeometry.center();
+                const nameMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff });
+                nameMesh = new THREE.Mesh(nameGeometry, nameMaterial);
+                nameMesh.position.y = -4;
+                nameMesh.position.z = 5;
+                nameMesh.name = 'explodeableText';
+                scene.add(nameMesh);
+            }, undefined, (error) => console.error("Failed to load font:", error));
+        }
+
+        function createImageCloud(manager) {
+            const textureLoader = new THREE.TextureLoader(manager);
+            imageCloud = new THREE.Group();
+            for (let i = 1; i <= SETTINGS.imageCount; i++) {
+                textureLoader.load(`assets/images/${i}.jpg`, (texture) => {
+                    texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
+                    const material = new THREE.MeshBasicMaterial({ map: texture, side: THREE.DoubleSide, transparent: true, opacity: 0.9 });
+                    const geometry = new THREE.PlaneGeometry(SETTINGS.imageCloudPlaneWidth, SETTINGS.imageCloudPlaneHeight);
+                    const plane = new THREE.Mesh(geometry, material);
+                    plane.position.setFromSphericalCoords(SETTINGS.imageCloudRadius * (0.8 + Math.random() * 0.4), Math.acos(2 * Math.random() - 1), Math.random() * Math.PI * 2);
+                    plane.userData.initialPosition = plane.position.clone();
+                    plane.userData.randomFactor = Math.random() * Math.PI * 2;
+                    imageCloud.add(plane);
+                    if (imageCloud.children.length === SETTINGS.imageCount) { scene.add(imageCloud); }
+                }, undefined, (error) => console.error(`Failed to load image assets/images/${i}.jpg:`, error));
+            }
+        }
+
+        // --- NEW: HÀM TẠO TRÁI TIM PHA LÊ HOÀN TOÀN MỚI ---
+        function createCentralObject() {
+            const shape = new THREE.Shape();
+            const x = -2.5, y = -5;
+            shape.moveTo(x + 2.5, y + 2.5);
+            shape.bezierCurveTo(x + 2.5, y + 2.5, x + 2, y, x, y);
+            shape.bezierCurveTo(x - 3, y, x - 3, y + 3.5, x - 3, y + 3.5);
+            shape.bezierCurveTo(x - 3, y + 5.5, x - 1.5, y + 7.7, x + 2.5, y + 9.5);
+            shape.bezierCurveTo(x + 6, y + 7.7, x + 8, y + 5.5, x + 8, y + 3.5);
+            shape.bezierCurveTo(x + 8, y + 3.5, x + 8, y, x + 5, y);
+            shape.bezierCurveTo(x + 3.5, y, x + 2.5, y + 2.5, x + 2.5, y + 2.5);
+
+            // Tinh chỉnh hình khối cho mềm mại hơn
+            const geometry = new THREE.ExtrudeGeometry(shape, {
+                depth: 1.5,
+                bevelEnabled: true,
+                bevelSegments: 8,
+                steps: 2,
+                bevelSize: 0.6,
+                bevelThickness: 0.8
+            });
+
+            // 1. Tạo vật liệu thủy tinh
+            const glassMaterial = new THREE.MeshPhysicalMaterial({
+                color: 0xffaaaa,
+                metalness: 0.1,
+                roughness: 0,
+                transmission: 1.0,
+                ior: 1.5,
+                thickness: 2.0,
+                specularIntensity: 1.0,
+                specularColor: 0xffffff,
+            });
+
+            const heartMesh = new THREE.Mesh(geometry, glassMaterial);
+
+            // 2. Tạo viền neon
+            const wireframeMaterial = new THREE.MeshBasicMaterial({
+                color: 0xff69b4,
+                wireframe: true,
+                opacity: 0.5,
+                transparent: true
+            });
+
+            const wireframeMesh = new THREE.Mesh(geometry, wireframeMaterial);
+            wireframeMesh.scale.set(1.001, 1.001, 1.001);
+            wireframeMesh.layers.enable(BLOOM_LAYER);
+
+            // 3. Tạo ánh sáng lõi
+            const innerLight = new THREE.PointLight(0xff4040, 5, 5);
+            
+            // 4. Nhóm tất cả lại
+            centralObject = new THREE.Group();
+            centralObject.add(heartMesh);
+            centralObject.add(wireframeMesh);
+            centralObject.add(innerLight);
+            
+            centralObject.name = "mainObject";
+            centralObject.scale.set(SETTINGS.heartBaseScale, SETTINGS.heartBaseScale, SETTINGS.heartBaseScale);
+            centralObject.position.y = 1;
+            centralObject.rotation.x = Math.PI;
+            scene.add(centralObject);
+        }
+
+        function createParticles() {
+            const particleCount = 10000;
+            const positions = new Float32Array(particleCount * 3);
+            for (let i = 0; i < particleCount; i++) {
+                positions[i*3] = (Math.random() - 0.5) * 200;
+                positions[i*3+1] = (Math.random() - 0.5) * 200;
+                positions[i*3+2] = (Math.random() - 0.5) * 200;
+            }
+            const geometry = new THREE.BufferGeometry();
+            geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+            const material = new THREE.PointsMaterial({ color: new THREE.Color(SETTINGS.particleColor), size: 0.2, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true });
+            particleSystem = new THREE.Points(geometry, material);
+            particleSystem.layers.enable(BLOOM_LAYER);
+            scene.add(particleSystem);
+        }
+
+        function createFireworks(position, color, count = SETTINGS.fireworkParticleCount) {
+            const geometry = new THREE.BufferGeometry(); const positions = new Float32Array(count * 3); const velocities = [];
+            for (let i = 0; i < count; i++) {
+                positions.set([position.x, position.y, position.z], i * 3);
+                const theta = Math.random() * Math.PI * 2; const phi = Math.acos(2 * Math.random() - 1); const speed = Math.random() * 20 + 10;
+                const vel = tempVector3_1.setFromSphericalCoords(1, phi, theta).multiplyScalar(speed);
+                velocities.push(vel.clone());
+            }
+            geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+            const material = new THREE.PointsMaterial({ color: new THREE.Color(color), size: SETTINGS.fireworkParticleSize, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+            const fireworks = new THREE.Points(geometry, material);
+            fireworks.userData = { velocities, life: SETTINGS.fireworkParticleLife, };
+            fireworks.layers.enable(BLOOM_LAYER);
+            scene.add(fireworks);
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const delta = clock.getDelta();
+            const elapsedTime = clock.getElapsedTime();
+            controls.update();
+            if (centralObject) { // Sửa lại để check centralObject (group)
+                const pulse = Math.sin(elapsedTime * SETTINGS.heartPulseSpeed) * 0.05 + 1;
+                centralObject.scale.set(SETTINGS.heartBaseScale * pulse, SETTINGS.heartBaseScale * pulse, SETTINGS.heartBaseScale * pulse);
+                centralObject.rotation.y = Math.sin(elapsedTime * 0.4) * 0.2;
+            }
+            if (nameMesh) {
+                nameMesh.position.y = -4 + Math.sin(elapsedTime * 1.5) * 0.3;
+                nameMesh.rotation.y = Math.sin(elapsedTime * 0.5) * 0.1;
+            }
+            if (imageCloud) {
+                raycaster.ray.at(15, tempVector3_1);
+                imageCloud.children.forEach(plane => {
+                    const initialPos = plane.userData.initialPosition;
+                    const randomFactor = plane.userData.randomFactor;
+                    plane.position.x = initialPos.x + Math.sin(elapsedTime * 0.4 + randomFactor) * 2;
+                    plane.position.y = initialPos.y + Math.cos(elapsedTime * 0.5 + randomFactor) * 2;
+                    plane.position.z = initialPos.z + Math.sin(elapsedTime * 0.3 + randomFactor) * 2;
+                    const distanceToMouse = plane.position.distanceTo(tempVector3_1);
+                    const maxDist = SETTINGS.imageRepulsionMaxDistance;
+                    if (distanceToMouse < maxDist) {
+                        const repulsionForce = Math.pow(maxDist - distanceToMouse, 2) * 0.01;
+                        const direction = tempVector3_2.copy(plane.position).sub(tempVector3_1).normalize();
+                        plane.position.add(direction.multiplyScalar(repulsionForce));
+                    }
+                    plane.lookAt(camera.position);
+                });
+            }
+            if (particleSystem) {
+                const positions = particleSystem.geometry.attributes.position;
+                const mouseParticleTarget = raycaster.ray.at(20, tempVector3_1);
+                for (let i = 0; i < positions.count; i++) {
+                    let y = positions.getY(i);
+                    y -= delta * SETTINGS.particleFlowSpeed * 10;
+                    if (y < -100) y = 100;
+                    positions.setY(i, y);
+                    if (i < 200) {
+                        tempVector3_2.set(positions.getX(i), positions.getY(i), positions.getZ(i));
+                        tempVector3_2.lerp(mouseParticleTarget, 0.03);
+                        positions.setXYZ(i, tempVector3_2.x, tempVector3_2.y, tempVector3_2.z);
+                    }
+                }
+                positions.needsUpdate = true;
+                if (SETTINGS.autoColorChange) {
+                    const hue = (elapsedTime * 0.1) % 1;
+                    particleSystem.material.color.setHSL(hue, 1, 0.6);
+                }
+            }
+            updateSpecialEffects(delta);
+            scene.traverse(darkenNonBloomed);
+            bloomComposer.render();
+            scene.traverse(restoreMaterial);
+            finalComposer.render();
+        }
+
+        function setupEventListeners() {
+            const playMusicOnFirstInteraction = () => { if (!isMusicPlaying && music) { music.volume = 0.5; music.play().catch(e => console.error("Music playback failed:", e)); isMusicPlaying = true; if (interactionHint) interactionHint.classList.remove('visible'); } window.removeEventListener('click', playMusicOnFirstInteraction); window.removeEventListener('touchend', playMusicOnFirstInteraction); };
+            window.addEventListener('click', playMusicOnFirstInteraction);
+            window.addEventListener('touchend', playMusicOnFirstInteraction);
+            window.addEventListener('click', onMouseClick);
+            window.addEventListener('resize', onWindowResize);
+            window.addEventListener('dblclick', startExperience);
+            let lastTap = 0;
+            document.body.addEventListener('touchend', e => { const currentTime = new Date().getTime(); if (currentTime - lastTap < 300) { e.preventDefault(); startExperience(); } lastTap = currentTime; });
+            window.addEventListener('mousemove', (e) => { mouse.x = (e.clientX / window.innerWidth) * 2 - 1; mouse.y = -(e.clientY / window.innerHeight) * 2 + 1; });
+            window.addEventListener('touchmove', (e) => { if (e.touches.length > 0) { mouse.x = e.touches[0].clientX / window.innerWidth * 2 - 1; mouse.y = -(e.touches[0].clientY / window.innerHeight) * 2 + 1; } }, { passive: false });
+        }
+
+        function updateSpecialEffects(delta) {
+            scene.children.forEach(obj => {
+                if (obj.isPoints && obj.userData.velocities) {
+                    obj.userData.life -= delta;
+                    if (obj.userData.life <= 0) {
+                        scene.remove(obj); obj.geometry.dispose(); obj.material.dispose();
+                    } else {
+                        const pos = obj.geometry.attributes.position;
+                        const gravityEffect = GRAVITY_VECTOR.clone().multiplyScalar(delta * SETTINGS.fireworkGravityScale);
+                        for (let i = 0; i < pos.count; i++) {
+                            obj.userData.velocities[i].add(gravityEffect);
+                            pos.setX(i, pos.getX(i) + obj.userData.velocities[i].x * delta);
+                            pos.setY(i, pos.getY(i) + obj.userData.velocities[i].y * delta);
+                            pos.setZ(i, pos.getZ(i) + obj.userData.velocities[i].z * delta);
+                        }
+                        pos.needsUpdate = true;
+                        obj.material.opacity = obj.userData.life / SETTINGS.fireworkParticleLife;
+                    }
+                }
+            });
+        }
+
+        function onMouseClick(event) {
+            mouse.x = (event.clientX / window.innerWidth) * 2 - 1; mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
+            raycaster.setFromCamera(mouse, camera);
+            const intersects = raycaster.intersectObjects(scene.children, true);
+            
+            // --- MODIFIED: Sửa lại logic click cho trái tim (group) ---
+            const explodeableObject = intersects.find(i => {
+                let currentObject = i.object;
+                while (currentObject.parent && currentObject.parent.type !== 'Scene') {
+                    if (currentObject.name === 'mainObject') return true;
+                    currentObject = currentObject.parent;
+                }
+                return currentObject.name === 'mainObject' || currentObject.name === 'explodeableText';
+            });
+            
+            if (explodeableObject) {
+                let objectToExplode = explodeableObject.object;
+                 while (objectToExplode.parent && objectToExplode.parent.type !== 'Scene') {
+                    if (objectToExplode.name === 'mainObject' || objectToExplode.name === 'explodeableText') break;
+                    objectToExplode = objectToExplode.parent;
+                }
+                
+                const explosionColor = objectToExplode.name === 'mainObject' ? 0xff69b4 : objectToExplode.material.color.getHex();
+                createFireworks(objectToExplode.position.clone(), explosionColor, objectToExplode.name === 'mainObject' ? 250 : SETTINGS.fireworkParticleCount);
+                if (objectToExplode.name === 'explodeableText') {
+                    scene.remove(objectToExplode);
+                    if (objectToExplode === titleMesh) titleMesh = null;
+                    if (objectToExplode === nameMesh) nameMesh = null;
+                } else if (objectToExplode.name === 'mainObject') {
+                    // Nếu là trái tim, không xóa ngay mà làm nó mờ dần
+                    // (Phần này có thể thêm sau nếu muốn, hiện tại cứ để nổ)
+                }
+            }
+        }
+
+        function startExperience() {
+            if (isExperienceStarted) return; isExperienceStarted = true;
+            controls.autoRotate = false;
+            const mainObject = scene.getObjectByName("mainObject");
+            if(mainObject) createFireworks(mainObject.position.clone(), 0xff1010, 200);
+            if (interactionHint) interactionHint.classList.remove('visible');
+            const targetZ = 18; const startZ = camera.position.z; let animTime = 0; const duration = 2.5;
+            function animateZoom() {
+                animTime += clock.getDelta();
+                const t = Math.min(animTime / duration, 1);
+                const easedT = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+                camera.position.z = THREE.MathUtils.lerp(startZ, targetZ, easedT);
+                if (t < 1) { requestAnimationFrame(animateZoom); } else { controls.autoRotate = true; isExperienceStarted = false; }
+            }
+            animateZoom();
+        }
+
+        function darkenNonBloomed(obj) { if ((obj.isMesh || obj.isPoints) && bloomLayer.test(obj.layers) === false) { materials[obj.uuid] = obj.material; obj.material = darkMaterial; } }
+        function restoreMaterial(obj) { if (materials[obj.uuid]) { obj.material = materials[obj.uuid]; delete materials[obj.uuid]; } }
+
+        function setupPostProcessing() {
+            const renderScene = new RenderPass(scene, camera);
+            const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), SETTINGS.bloomStrength, SETTINGS.bloomRadius, SETTINGS.bloomThreshold);
+            bloomComposer = new EffectComposer(renderer);
+            bloomComposer.renderToScreen = false; bloomComposer.addPass(renderScene); bloomComposer.addPass(bloomPass);
+            const finalPass = new ShaderPass(new THREE.ShaderMaterial({ uniforms: { baseTexture: { value: null }, bloomTexture: { value: bloomComposer.renderTarget2.texture } }, vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 ); }`, fragmentShader: `uniform sampler2D baseTexture; uniform sampler2D bloomTexture; varying vec2 vUv; void main() { gl_FragColor = ( texture2D( baseTexture, vUv ) + vec4( 1.0 ) * texture2D( bloomTexture, vUv ) ); }` }), "baseTexture");
+            finalPass.needsSwap = true;
+            finalComposer = new EffectComposer(renderer);
+            finalComposer.addPass(renderScene); finalComposer.addPass(finalPass);
+        }
+
+        function setupLights() { const ambientLight = new THREE.AmbientLight(0xffffff, 0.5); scene.add(ambientLight); const pointLight = new THREE.PointLight(0xffffff, 1.5, 100); pointLight.position.set(10, 20, 20); scene.add(pointLight); }
+        function setupControls() { controls = new OrbitControls(camera, renderer.domElement); controls.enableDamping = true; controls.dampingFactor = 0.04; controls.minDistance = 5; controls.maxDistance = 80; controls.autoRotate = true; controls.autoRotateSpeed = SETTINGS.rotationSpeed; }
+        function onWindowResize() { camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix(); renderer.setSize(window.innerWidth, window.innerHeight); bloomComposer.setSize(window.innerWidth, window.innerHeight); finalComposer.setSize(window.innerWidth, window.innerHeight); }
+
+        function setupGUI() {
+            const gui = new GUI({ title: 'Bảng Điều Khiển' });
+            gui.domElement.style.display = 'none';
+            const colorsFolder = gui.addFolder('Màu Sắc');
+            colorsFolder.addColor(SETTINGS, 'particleColor').name('Màu Hạt').onChange(v => { if (particleSystem) particleSystem.material.color.set(v); if (titleMesh) titleMesh.material.color.set(v); if (titleMesh) titleMesh.material.emissive.set(v); });
+            // --- MODIFIED: Bỏ điều khiển màu trái tim cũ ---
+            // colorsFolder.addColor(SETTINGS, 'heartColor').name('Màu Trái Tim')...
+            colorsFolder.add(SETTINGS, 'autoColorChange').name('Tự Động Đổi Màu');
+            const animationFolder = gui.addFolder('Tốc Độ & Hoạt Ảnh');
+            animationFolder.add(SETTINGS, 'rotationSpeed', 0, 2, 0.01).name('Xoay Cảnh').onChange(v => controls.autoRotateSpeed = v);
+            animationFolder.add(SETTINGS, 'particleFlowSpeed', 0, 1, 0.01).name('Hạt Bay Xuống');
+            animationFolder.add(SETTINGS, 'heartPulseSpeed', 1, 10, 0.1).name('Nhịp Đập Trái Tim');
+            const objectSizeFolder = gui.addFolder('Kích Thước Đối Tượng');
+            objectSizeFolder.add(SETTINGS, 'heartBaseScale', 0.1, 1.5, 0.01).name('Trái Tim');
+            objectSizeFolder.add(SETTINGS, 'textScale', 1, 10, 0.1).name('Chữ "Chúc mừng..." (Cần tải lại)');
+            objectSizeFolder.add(SETTINGS, 'nameScale', 1, 5, 0.1).name('Chữ "Hi Anh Thư" (Cần tải lại)');
+            const imageCloudFolder = gui.addFolder('Đám Mây Ảnh');
+            imageCloudFolder.add(SETTINGS, 'imageRepulsionMaxDistance', 1, 20, 0.1).name('Khoảng Cách Đẩy Ảnh');
+            imageCloudFolder.add(SETTINGS, 'imageCloudRadius', 10, 50, 1).name('Bán Kính Đám Mây');
+            const fireworksFolder = gui.addFolder('Pháo Hoa');
+            fireworksFolder.add(SETTINGS, 'fireworkGravityScale', 0, 2, 0.01).name('Lực Hút Pháo Hoa');
+            fireworksFolder.add(SETTINGS, 'fireworkParticleCount', 50, 500, 10).name('Số Lượng Hạt');
+            fireworksFolder.add(SETTINGS, 'fireworkParticleLife', 0.5, 5, 0.1).name('Thời Gian Sống');
+            fireworksFolder.add(SETTINGS, 'fireworkParticleSize', 0.1, 1, 0.05).name('Kích Thước Hạt');
+            const bloomFolder = gui.addFolder('Hiệu Ứng Ánh Sáng (Bloom)');
+            const bloomPass = bloomComposer.passes[1];
+            bloomFolder.add(bloomPass, 'strength', 0, 3, 0.05).name('Độ Mạnh');
+            bloomFolder.add(bloomPass, 'radius', 0, 2, 0.05).name('Bán Kính');
+            bloomFolder.add(bloomPass, 'threshold', 0, 1, 0.01).name('Ngưỡng');
+            settingsIcon.addEventListener('click', e => { e.stopPropagation(); gui.domElement.style.display = gui.domElement.style.display === 'none' ? 'block' : 'none'; });
+        }
+    </script>
+</body>
+</html>
